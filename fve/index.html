@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Elektrárna</title>
+<style>
+  :root{--bg:#f4f4f4;--card:#fff;--ink:#222;--mute:#6b6f75;--line:#ddd;--red:#c62f2a;--ok:#4f9a45;--warn:#c77d00}
+  @media (prefers-color-scheme:dark){:root{--bg:#111314;--card:#1a1d1f;--ink:#e8eaec;--mute:#9aa1a8;--line:#31363a;--red:#ef5b55;--ok:#4f9a45;--warn:#b97a10}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif}
+  main{max-width:640px;margin:0 auto;padding:0 12px 90px}
+  header{text-align:center;padding:14px 0 8px}
+  h1{font-size:20px;margin:0}
+  #cas{color:var(--mute);font-size:13px}
+  #cas.old{color:var(--red);font-weight:600}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
+  svg{display:block;width:100%;height:auto}
+  .node circle{fill:var(--card);stroke:var(--mute);stroke-width:2}
+  .node path,.node rect{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .val{fill:var(--red);font-size:17px;font-weight:700;text-anchor:middle}
+  .flow{fill:none;stroke:var(--line);stroke-width:4;stroke-linecap:round;stroke-dasharray:0 10}
+  .flow.on{stroke:var(--red);animation:go 1s linear infinite}
+  .flow.rev{animation-direction:reverse}
+  @keyframes go{to{stroke-dashoffset:-20}}
+  @media (prefers-reduced-motion:reduce){.flow.on{animation:none}}
+  .stav{display:grid;grid-template-columns:1fr 170px;gap:10px;align-items:center}
+  .stav b{font-weight:500;letter-spacing:.04em;font-size:14px}
+  .stav span{border-radius:20px;padding:5px 8px;text-align:center;font-size:13px;color:#fff;background:var(--ok)}
+  .stav span.warn{background:var(--warn)}
+  .stav span.off{background:var(--mute)}
+  .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+  button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;cursor:pointer}
+  button.sel{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+  .date{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+  .date b{font-size:17px}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;margin-top:8px}
+  .legend button{border:0;padding:2px 0;font-size:14px;background:none;display:flex;gap:6px;align-items:center}
+  .legend i{width:12px;height:12px;border-radius:3px}
+  .legend button.hid{opacity:.35;text-decoration:line-through}
+  #tip{min-height:40px;font-size:13px;color:var(--mute);text-align:center;margin-top:6px}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  td{padding:7px 2px;border-bottom:1px solid var(--line)}
+  td:last-child{text-align:right;font-weight:600}
+  tr:last-child td{border-bottom:0}
+  nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  nav button{flex:1;border:0;border-radius:0;background:none;padding:14px}
+  nav button.sel{background:none;color:var(--red)}
+  .banner{border-radius:12px;padding:12px 14px;margin-top:10px;color:#fff;background:var(--ok)}
+  .banner.l1{background:var(--warn)}.banner.l2{background:var(--red)}
+  .banner b{font-size:17px}.banner ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+  .banner small{display:block;margin-top:6px;opacity:.9}
+  table.t th,table.t td{padding:6px 3px;font-size:14px;text-align:right}
+  table.t th:first-child,table.t td:first-child{text-align:left}
+  td.lbl{color:var(--mute)}
+  .note{color:var(--mute);font-size:13px;margin-top:6px}
+  [hidden]{display:none!important}
+  h2{font-size:16px;margin:0 0 4px}
+  .dl{display:grid;gap:8px}.dl a{color:var(--red)}
+  #lock{position:fixed;inset:0;background:var(--bg);z-index:5;display:flex;align-items:center;justify-content:center;padding:20px}
+  #lock form{width:100%;max-width:320px;display:grid;gap:10px;text-align:center}
+  #lock input{font:inherit;padding:11px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  #lock p{color:var(--red);margin:0;min-height:20px;font-size:14px}
+</style>
+</head>
+<body>
+<div id="lock" hidden>
+  <form id="lockform">
+    <h1>Elektrárna</h1>
+    <input type="text" name="username" value="elektrarna" autocomplete="username" hidden>
+    <input type="password" id="pass" autocomplete="current-password" placeholder="Heslo" required>
+    <button type="submit" id="unlock">Odemknout</button>
+    <p id="lockmsg"></p>
+  </form>
+</div>
+<main>
+  <header><h1 id="title">Domů</h1><div id="cas">Načítám…</div></header>
+
+  <section id="home">
+    <div class="card">
+      <svg viewBox="0 0 340 300" role="img" aria-label="Toky energie">
+        <path id="f-pv" class="flow" d="M97 84 L135 84"/>
+        <path id="f-grid" class="flow" d="M243 84 L205 84"/>
+        <path id="f-bat" class="flow" d="M170 205 L170 140"/>
+        <g class="node"><circle cx="62" cy="84" r="34"/><rect x="46" y="86" width="32" height="14"/><path d="M57 86v14M68 86v14M46 93h32"/><path d="M62 63v3M50 68l2 2M74 68l-2 2M46 78h4M74 78h4M55 80a7 7 0 0 1 14 0"/></g>
+        <g class="node"><circle cx="170" cy="84" r="34"/><path d="M152 84 170 68 188 84M156 81v22h28V81M165 103V91h10v12"/></g>
+        <g class="node"><circle cx="278" cy="84" r="34"/><path d="M268 106 278 62 288 106M265 74h26M268 84h20M272 96l13-12M284 96l-13-12"/></g>
+        <g class="node"><circle cx="170" cy="239" r="34"/><rect x="154" y="241" width="28" height="15" rx="2"/><path d="M182 246h3v5h-3"/></g>
+        <text id="soc" class="val" x="170" y="231" style="fill:var(--ink);font-size:14px">–</text>
+        <text id="v-pv" class="val" x="62" y="140">–</text>
+        <text id="v-load" class="val" x="170" y="34">–</text>
+        <text id="v-grid" class="val" x="288" y="140">–</text>
+        <text id="v-bat" class="val" x="170" y="295">–</text>
+      </svg>
+    </div>
+    <div class="card stav">
+      <b>VÝROBA</b><span id="s-pv">–</span>
+      <b>SPOTŘEBA</b><span id="s-load">–</span>
+      <b>SÍŤ</b><span id="s-grid">–</span>
+      <b>BATERIE</b><span id="s-bat">–</span>
+    </div>
+    <div id="periods"></div>
+  </section>
+
+  <section id="diag" hidden>
+    <div class="seg" id="seg">
+      <button data-p="day" class="sel">Den</button><button data-p="month">Měsíc</button><button data-p="year">Rok</button><button data-p="total">Celkem</button>
+    </div>
+    <div class="date" id="date"><button id="prev" aria-label="Předchozí">‹</button><b id="label"></b><button id="next" aria-label="Další">›</button></div>
+    <div class="card">
+      <svg id="chart" viewBox="0 0 600 420"></svg>
+      <div class="legend" id="legend"></div>
+      <div id="tip"></div>
+    </div>
+    <div class="card"><table id="sum"></table></div>
+  </section>
+  <section id="bat" hidden>
+    <div class="banner" id="bat-banner"><b>Načítám…</b></div>
+    <div class="card"><table id="bat-now"></table></div>
+    <div class="card"><h2>Moduly</h2><table class="t" id="bat-mod"></table>
+      <div class="note">Rozptyl = rozdíl nejvyššího a nejnižšího článku v modulu. Odpor je medián v modulu a nejhorší článek proti mediánu všech článků.</div></div>
+    <div class="card"><h2>Nejslabší články (vnitřní odpor)</h2><table class="t" id="bat-weak"></table></div>
+    <div class="card"><h2>Vývoj</h2><svg id="bat-chart" viewBox="0 0 600 260"></svg><div class="legend" id="bat-legend"></div><div id="bat-tip" style="min-height:20px;font-size:13px;color:var(--mute);text-align:center"></div>
+      <div class="seg" id="bat-seg" style="grid-template-columns:repeat(2,1fr)"><button data-c="kap" class="sel">Kapacita</button><button data-c="roz">Rozptyl modulů</button></div></div>
+    <div class="card dl"><h2>Stažení měření</h2>
+      <button data-f="baterie/denne.csv">Denní souhrn baterie (CSV)</button>
+      <button data-f="baterie/napeti.csv">Napětí všech článků po dnech (CSV)</button>
+      <button data-f="baterie/odpor.csv">Vnitřní odpor článků po dnech (CSV)</button>
+      <button data-f="baterie/teplota.csv">Teploty článků po dnech (CSV)</button>
+      <div class="note" id="dlmsg"></div>
+      <a id="kalib" href="../" hidden>Podrobný záznam z kalibrací (po 5 s) ›</a>
+    </div>
+  </section>
+</main>
+<nav><button data-v="home" class="sel">Domů</button><button data-v="diag">Diagram</button><button data-v="bat">Baterie</button></nav>
+
+<script>
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const num = (v, d) => v == null ? "–" : v.toLocaleString("cs-CZ", {minimumFractionDigits: d, maximumFractionDigits: d});
+const kw = v => v == null ? "–" : num(Math.abs(v) / 1000, 2) + " kW";
+const kwh = v => v == null ? "–" : num(v, v >= 1000 ? 0 : 1) + " kWh";
+let lock = null, key = null;   // lock = sul a kola ze zamek.json (jen na verejnem webu), key = AES klic
+async function fetchRaw(f) {
+  try { const r = await fetch(f + "?t=" + Date.now(), {cache: "no-store"}); return r.ok ? r : null; } catch (e) { return null; }
+}
+async function getText(f) {
+  const r = await fetchRaw(lock ? f + ".enc" : f);
+  if (!r) return null;
+  try {
+    if (!lock) return await r.text();
+    const b = await r.arrayBuffer();
+    return new TextDecoder("utf-8", {fatal: true}).decode(await crypto.subtle.decrypt({name: "AES-CBC", iv: b.slice(0, 16)}, key, b.slice(16)));
+  } catch (e) { return null; }
+}
+const getJSON = async f => { try { return JSON.parse(await getText(f)); } catch (e) { return null; } };
+
+const DAY = [  // klic, popis, barva, vypocet z radku
+  ["a", "FV string A", "#e0533d", r => Math.max(0, r.pv_a)],
+  ["b", "FV string B", "#a82626", r => Math.max(0, r.pv_b)],
+  ["load", "Spotřeba", "#9a9a9a", r => r.load_p],
+  ["buy", "Odběr ze sítě", "#2c4fa8", r => Math.max(0, r.grid_p)],
+  ["sell", "Dodávka do sítě", "#4a9be8", r => Math.max(0, -r.grid_p)],
+  ["bat", "Baterie (− nabíjí)", "#57a857", r => r.bat_p],
+  ["soc", "Nabití", "#9b3fc0", r => r.soc],
+];
+const SUM = [["pv", "Výroba", "#e0533d"], ["load", "Spotřeba", "#9a9a9a"], ["buy", "Odběr ze sítě", "#2c4fa8"], ["sell", "Dodávka do sítě", "#4a9be8"]];
+const MONTHS = ["leden", "únor", "březen", "duben", "květen", "červen", "červenec", "srpen", "září", "říjen", "listopad", "prosinec"];
+
+let data = null, souhrn = {day: {}, month: {}, year: {}}, period = "day", at = new Date();
+const hidden = new Set();
+const pad = n => String(n).padStart(2, "0");
+const dkey = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+
+function el(tag, attrs, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function rows(table, list) {
+  table.replaceChildren(...list.map(([a, b]) => {
+    const tr = document.createElement("tr");
+    for (const t of [a, b]) { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); }
+    return tr;
+  }));
+}
+function pill(id, text, cls) { $(id).textContent = text; $(id).className = cls || ""; }
+function flow(id, watts) {  // kladne = smer nakreslene cary
+  $(id).setAttribute("class", "flow" + (Math.abs(watts || 0) > 30 ? " on" + (watts < 0 ? " rev" : "") : ""));
+}
+function totals(e) {
+  const self = e && e.load && e.buy != null ? num(Math.max(0, 1 - e.buy / e.load) * 100, 0) + " %" : "–";
+  return [...SUM.map(([k, name]) => [name, kwh(e ? e[k] : null)]), ["Soběstačnost", self]];
+}
+
+function home() {
+  const l = data.live, when = new Date(data.cas), age = (Date.now() - when) / 60000;
+  $("cas").textContent = "Stav k " + when.toLocaleString("cs-CZ") + (age > 30 ? " — data jsou stará!" : "");
+  $("cas").className = age > 30 ? "old" : "";
+  const pv = l.pv_a == null || l.pv_b == null ? null : Math.max(0, l.pv_a) + Math.max(0, l.pv_b);
+  $("v-pv").textContent = kw(pv);
+  $("v-load").textContent = kw(l.load_p);
+  $("v-grid").textContent = kw(l.grid_p);
+  $("v-bat").textContent = kw(l.bat_p);
+  $("soc").textContent = l.soc == null ? "–" : num(l.soc * 100, 0) + " %";
+  flow("f-pv", pv); flow("f-grid", l.grid_p); flow("f-bat", l.bat_p);
+  const calib = l.stav2 != null && (l.stav2 & (8 | 256 | 512 | 1024 | 65536)) !== 0;
+  pill("s-pv", pv > 30 ? "VYRÁBÍ" : "NEVYRÁBÍ", pv > 30 ? "" : "off");
+  pill("s-load", l.grid_p > 30 ? "BERE ZE SÍTĚ" : "BEZ ODBĚRU ZE SÍTĚ", l.grid_p > 30 ? "warn" : "");
+  pill("s-grid", l.grid_p > 30 ? "ODBĚR" : l.grid_p < -30 ? "DODÁVKA" : "VYROVNÁNO", l.grid_p > 30 ? "warn" : "");
+  const bat = l.bat_p > 30 ? "VYBÍJÍ SE" : l.bat_p < -30 ? "NABÍJÍ SE" : "V KLIDU";
+  pill("s-bat", calib ? "KALIBRACE · " + bat : bat, calib ? "warn" : "");
+  summary();
+}
+
+function summary() {
+  const now = new Date(), years = Object.values(souhrn.year);
+  const total = years.length ? Object.fromEntries(SUM.map(([k]) => [k, years.reduce((a, e) => a + e[k], 0)])) : null;
+  const month = MONTHS[now.getMonth()];
+  $("periods").replaceChildren(...[
+    ["Dnes", souhrn.day[dkey(now)]],
+    ["Měsíc " + month, souhrn.month[dkey(now).slice(0, 7)]],
+    ["Rok " + now.getFullYear(), souhrn.year[now.getFullYear()]],
+    ["Celkem od " + (Object.keys(souhrn.year).sort()[0] || "–"), total],
+  ].map(([title, e]) => {
+    const card = document.createElement("div"), h = document.createElement("h2"), t = document.createElement("table");
+    card.className = "card"; h.textContent = title; rows(t, totals(e)); card.append(h, t);
+    return card;
+  }));
+}
+
+function legend(series) {
+  $("legend").replaceChildren(...series.map(([key, name, color]) => {
+    const b = document.createElement("button"), i = document.createElement("i");
+    i.style.background = color;
+    b.append(i, name);
+    b.className = hidden.has(key) ? "hid" : "";
+    b.onclick = () => { hidden.has(key) ? hidden.delete(key) : hidden.add(key); diagram(); };
+    return b;
+  }));
+}
+
+function grid(svg, min, max, unit) {
+  const y = v => 20 + (max - v) / (max - min) * 360;
+  const step = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(s => (max - min) / s <= 7) || 50000;
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) {
+    svg.append(el("line", {x1: 48, x2: 560, y1: y(v), y2: y(v), stroke: "var(--line)"}));
+    svg.append(el("text", {x: 42, y: y(v) + 4, "text-anchor": "end", "font-size": 12, fill: "var(--mute)"}, num(v, step < 1 ? 1 : 0)));
+  }
+  svg.append(el("text", {x: 4, y: 12, "font-size": 12, fill: "var(--mute)"}, unit));
+  return y;
+}
+
+async function dayChart(svg) {
+  const key = dkey(at);
+  const text = await getText("den/" + key + ".csv") || "";
+  if (period !== "day" || key !== dkey(at)) return;
+  const lines = text.trim().split("\n"), head = lines.shift().split(",");
+  const pts = lines.map(line => {
+    const r = {};
+    line.split(",").forEach((v, i) => r[head[i]] = i ? Number(v) : v);
+    r.min = Number(r.cas.slice(0, 2)) * 60 + Number(r.cas.slice(3));
+    return r;
+  });
+  svg.replaceChildren();
+  rows($("sum"), totals(souhrn.day[key]));
+  if (!pts.length) {
+    svg.append(el("text", {x: 300, y: 200, "text-anchor": "middle", fill: "var(--mute)", "font-size": 16}, "Pro tento den nejsou data."));
+    $("tip").textContent = "";
+    return;
+  }
+  const power = DAY.slice(0, 6).filter(s => !hidden.has(s[0]));
+  const all = pts.flatMap(r => power.map(s => s[3](r) / 1000));
+  const max = Math.max(1, Math.ceil(Math.max(0, ...all))), min = Math.min(0, Math.floor(Math.min(0, ...all)));
+  const y = grid(svg, min, max, "kW"), x = m => 48 + m / 1440 * 512;
+  for (let h = 0; h <= 24; h += 4)
+    svg.append(el("text", {x: x(h * 60), y: 400, "text-anchor": "middle", "font-size": 12, fill: "var(--mute)"}, pad(h) + ":00"));
+  for (const v of [0, 50, 100])
+    svg.append(el("text", {x: 596, y: y(max * v / 100) + 4, "text-anchor": "end", "font-size": 12, fill: "#9b3fc0"}, v + " %"));
+  for (const [k, , color, f] of DAY) {
+    if (hidden.has(k)) continue;
+    let d = "", prev = -99;
+    for (const r of pts) {
+      const v = k === "soc" ? max * f(r) / 100 : f(r) / 1000;
+      d += (r.min - prev > 15 ? "M" : "L") + x(r.min).toFixed(1) + " " + y(v).toFixed(1);  // mezera v datech = prerusit caru
+      prev = r.min;
+    }
+    svg.append(el("path", {d, fill: "none", stroke: color, "stroke-width": 1.8, "stroke-linecap": "round", ...(k === "soc" ? {"stroke-dasharray": "5 4"} : {})}));
+  }
+  const cursor = el("line", {y1: 20, y2: 380, stroke: "var(--mute)", visibility: "hidden"});
+  svg.append(cursor);
+  const show = r => $("tip").textContent = r.cas + " · výroba " + kw(Math.max(0, r.pv_a) + Math.max(0, r.pv_b)) + " · spotřeba " + kw(r.load_p) +
+    " · síť " + (r.grid_p >= 0 ? "odběr " : "dodávka ") + kw(r.grid_p) + " · baterie " + (r.bat_p >= 0 ? "vybíjí " : "nabíjí ") + kw(r.bat_p) + " · " + num(r.soc, 0) + " %";
+  svg.onpointermove = ev => {
+    const box = svg.getBoundingClientRect(), m = ((ev.clientX - box.left) / box.width * 600 - 48) / 512 * 1440;
+    const r = pts.reduce((a, b) => Math.abs(b.min - m) < Math.abs(a.min - m) ? b : a);
+    cursor.setAttribute("x1", x(r.min)); cursor.setAttribute("x2", x(r.min)); cursor.setAttribute("visibility", "visible");
+    show(r);
+  };
+  show(pts[pts.length - 1]);
+}
+
+function barChart(svg) {
+  let slots, source, sumKey;
+  if (period === "month") {
+    const y = at.getFullYear(), m = at.getMonth(), n = new Date(y, m + 1, 0).getDate();
+    slots = Array.from({length: n}, (_, i) => [y + "-" + pad(m + 1) + "-" + pad(i + 1), String(i + 1)]);
+    source = souhrn.day; sumKey = souhrn.month[y + "-" + pad(m + 1)];
+  } else if (period === "year") {
+    slots = MONTHS.map((name, i) => [at.getFullYear() + "-" + pad(i + 1), String(i + 1)]);
+    source = souhrn.month; sumKey = souhrn.year[at.getFullYear()];
+  } else {
+    slots = Object.keys(souhrn.year).sort().map(k => [k, k]);
+    source = souhrn.year; sumKey = Object.values(souhrn.year).length ? Object.fromEntries(SUM.map(([k]) => [k, Object.values(souhrn.year).reduce((a, e) => a + e[k], 0)])) : null;
+  }
+  svg.replaceChildren();
+  svg.onpointermove = null;
+  const shown = SUM.filter(s => !hidden.has(s[0]));
+  const max = Math.max(1, ...slots.flatMap(([k]) => shown.map(s => source[k] ? source[k][s[0]] : 0))) * 1.05;
+  const y = grid(svg, 0, max, "kWh"), w = 512 / Math.max(1, slots.length), bw = Math.min(30, w * .8 / Math.max(1, shown.length));
+  slots.forEach(([key, name], i) => {
+    const x0 = 48 + i * w + (w - bw * shown.length) / 2, e = source[key];
+    if (slots.length <= 12 || i % 2 === 0)
+      svg.append(el("text", {x: 48 + i * w + w / 2, y: 400, "text-anchor": "middle", "font-size": 12, fill: "var(--mute)"}, name));
+    if (!e) return;
+    shown.forEach((s, j) => svg.append(el("rect", {x: x0 + j * bw, y: y(e[s[0]]), width: Math.max(1, bw - .5), height: Math.max(0, 380 - y(e[s[0]])), fill: s[2]})));
+    const hit = el("rect", {x: 48 + i * w, y: 20, width: w, height: 360, fill: "transparent"});
+    hit.onpointerenter = hit.onclick = () => $("tip").textContent = key + " · " + SUM.map(s => s[1].toLowerCase() + " " + kwh(e[s[0]])).join(" · ");
+    svg.append(hit);
+  });
+  $("tip").textContent = slots.some(([k]) => source[k]) ? "Klepni na sloupec pro hodnoty." : "Pro toto období nejsou data.";
+  rows($("sum"), totals(sumKey));
+}
+
+function diagram() {
+  $("date").hidden = period === "total";
+  $("label").textContent = period === "day" ? at.toLocaleDateString("cs-CZ") : period === "month" ? MONTHS[at.getMonth()] + " " + at.getFullYear() : at.getFullYear();
+  legend(period === "day" ? DAY : SUM);
+  period === "day" ? dayChart($("chart")) : barChart($("chart"));
+}
+function move(n) {
+  if (period === "day") at.setDate(at.getDate() + n);
+  else if (period === "month") at.setMonth(at.getMonth() + n, 1);
+  else at.setFullYear(at.getFullYear() + n);
+  diagram();
+}
+$("prev").onclick = () => move(-1);
+$("next").onclick = () => move(1);
+for (const b of $("seg").children) b.onclick = () => {
+  period = b.dataset.p;
+  for (const o of $("seg").children) o.className = o === b ? "sel" : "";
+  diagram();
+};
+for (const b of document.querySelectorAll("nav button")) b.onclick = () => {
+  for (const o of document.querySelectorAll("nav button")) o.className = o === b ? "sel" : "";
+  for (const id of ["home", "diag", "bat"]) $(id).hidden = b.dataset.v !== id;
+  $("title").textContent = b.textContent;
+  if (!$("diag").hidden) diagram();
+  if (!$("bat").hidden) battery();
+};
+
+const MCOL = ["#e0533d", "#e8a33d", "#57a857", "#2c8fa8", "#2c4fa8", "#9b3fc0"];
+let bat = null, batChart = "kap";
+async function getCSV(f) {
+  const text = await getText(f);
+  if (!text) return [];
+  const lines = text.trim().split("\n"), head = lines.shift().split(",");
+  return lines.map(l => Object.fromEntries(l.split(",").map((v, i) => [head[i], v])));
+}
+const med = a => { const s = a.filter(x => x != null).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
+
+async function battery() {
+  const [stav, cl, rows] = await Promise.all([getJSON("baterie/stav.json"), getJSON("baterie/clanky.json"), getCSV("baterie/denne.csv")]);
+  bat = rows;
+  const b = $("bat-banner");
+  if (!stav) { b.className = "banner l1"; b.textContent = "Stav baterie zatím není k dispozici."; return; }
+  const old = (Date.now() - new Date(stav.cas)) / 3600000 > 40;
+  b.className = "banner l" + (old ? 2 : stav.uroven);
+  b.replaceChildren();
+  const t = document.createElement("b");
+  t.textContent = old ? "Data o baterii jsou stará" : "Baterie: " + stav.stav;
+  b.append(t);
+  if (stav.duvody.length) { const ul = document.createElement("ul"); for (const d of stav.duvody) { const li = document.createElement("li"); li.textContent = d; ul.append(li); } b.append(ul); }
+  const s = document.createElement("small");
+  s.textContent = "Snímek " + new Date(stav.cas).toLocaleString("cs-CZ") + " · porovnáno s původním stavem (25 Ah, zdravý článek) a s " + stav.zaklad_dni + " předchozími dny";
+  b.append(s);
+
+  const r = rows[rows.length - 1] || {}, n = x => r[x] === "" || r[x] == null ? null : Number(r[x]);
+  rows_(r, n);
+  if (cl) cells(cl);
+  chart();
+}
+function rows_(r, n) {
+  const f = (v, d, u) => v == null ? "–" : num(v, d) + u;
+  rows($("bat-now"), [
+    ["Kapacita podle BMS", f(n("kapacita_Ah"), 2, " Ah") + (n("kapacita_Ah") == null ? "" : " (" + num(n("kapacita_Ah") / 25 * 100, 0) + " % z 25 Ah)")], ["Nabití", f(n("soc_pct"), 0, " %")], ["Napětí baterie", f(n("napeti_V"), 0, " V")],
+    ["Cykly BMS", f(n("cykly_BMS"), 0, "")], ["Zdraví (SoH) podle BMS", f(n("soh_pct"), 0, " %")],
+    ["Nejnižší / nejvyšší článek", f(n("clanek_min_V"), 3, " V") + " / " + f(n("clanek_max_V"), 3, " V")],
+    ["Teplota článků", f(n("T_min_C"), 0, " °C") + " až " + f(n("T_max_C"), 0, " °C")],
+  ]);
+}
+function cells(cl) {
+  const R = cl.R.filter(x => x != null), mr = med(R), table = $("bat-mod"), head = document.createElement("tr");
+  head.innerHTML = "<th>Modul</th><th>Rozptyl</th><th>Min</th><th>Medián R</th><th>Nejhorší článek</th>";
+  const trs = [head];
+  for (let m = 0; m < 6; m++) {
+    const V = cl.V.slice(m * 24, m * 24 + 24).filter(x => x != null), Rm = cl.R.slice(m * 24, m * 24 + 24);
+    let wi = 0; Rm.forEach((x, i) => { if (x != null && x > (Rm[wi] ?? -1)) wi = i; });
+    const tr = document.createElement("tr");
+    for (const t of [m + 1, num(Math.max(...V) - Math.min(...V), 0) + " mV", num(Math.min(...V) / 1000, 3) + " V", num(med(Rm), 1) + " mΩ",
+      cl.jmena[m * 24 + wi].slice(2) + " " + num(Rm[wi] / mr, 1) + "×"]) { const td = document.createElement("td"); td.textContent = t; tr.append(td); }
+    trs.push(tr);
+  }
+  table.replaceChildren(...trs);
+  const worst = cl.R.map((x, i) => [x, i]).filter(a => a[0] != null).sort((a, b) => b[0] - a[0]).slice(0, 8);
+  const wh = document.createElement("tr"); wh.innerHTML = "<th>Článek</th><th>Odpor</th><th>Proti mediánu</th><th>Napětí</th><th>Teplota</th>";
+  $("bat-weak").replaceChildren(wh, ...worst.map(([x, i]) => {
+    const tr = document.createElement("tr");
+    for (const t of [cl.jmena[i], num(x, 1) + " mΩ", num(x / mr, 1) + "×", num(cl.V[i] / 1000, 3) + " V", num(cl.T[i], 0) + " °C"]) { const td = document.createElement("td"); td.textContent = t; tr.append(td); }
+    return tr;
+  }));
+}
+function chart() {
+  const svg = $("bat-chart"), rowsAll = bat || [];
+  svg.replaceChildren();
+  const series = batChart === "kap" ? [["Kapacita (Ah)", "#2c8fa8", r => r.kapacita_Ah]] :
+    [1, 2, 3, 4, 5, 6].map(m => ["Modul " + m, MCOL[m - 1], r => r["M" + m + "_rozptyl_mV"]]);
+  $("bat-legend").replaceChildren(...series.map(([name, color]) => { const b = document.createElement("button"), i = document.createElement("i"); i.style.background = color; b.append(i, name); return b; }));
+  const data = series.map(s => rowsAll.map(r => [new Date(r.cas), s[2](r) === "" ? null : Number(s[2](r))]));
+  const all = data.flat().map(p => p[1]).filter(v => v != null);
+  if (rowsAll.length < 2 || !all.length) { svg.append(el("text", {x: 300, y: 130, "text-anchor": "middle", fill: "var(--mute)", "font-size": 15}, "Zatím málo dat.")); return; }
+  let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo || 1) * .15; lo = Math.max(0, lo - pad); hi += pad;
+  const t0 = data[0][0][0].getTime(), t1 = data[0][data[0].length - 1][0].getTime() || t0 + 1;
+  const x = t => 50 + (t - t0) / Math.max(1, t1 - t0) * 530, y = v => 230 - (v - lo) / (hi - lo) * 210;
+  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4; svg.append(el("line", {x1: 50, x2: 580, y1: y(v), y2: y(v), stroke: "var(--line)"})); svg.append(el("text", {x: 44, y: y(v) + 4, "text-anchor": "end", "font-size": 12, fill: "var(--mute)"}, num(v, batChart === "kap" ? 2 : 0))); }
+  [data[0][0][0], data[0][data[0].length - 1][0]].forEach((d, i) => svg.append(el("text", {x: x(d.getTime()), y: 252, "text-anchor": i ? "end" : "start", "font-size": 12, fill: "var(--mute)"}, d.toLocaleDateString("cs-CZ", {day: "numeric", month: "numeric"}))));
+  data.forEach((pts, k) => svg.append(el("path", {d: pts.filter(p => p[1] != null).map((p, i) => (i ? "L" : "M") + x(p[0].getTime()).toFixed(1) + " " + y(p[1]).toFixed(1)).join(""), fill: "none", stroke: series[k][1], "stroke-width": 2})));
+}
+for (const b of $("bat-seg").children) b.onclick = () => { batChart = b.dataset.c; for (const o of $("bat-seg").children) o.className = o === b ? "sel" : ""; chart(); };
+
+async function load() {
+  const d = await getJSON("data.json"), s = await getJSON("souhrn.json");
+  if (s) souhrn = s;
+  if (d) { data = d; home(); } else { $("cas").textContent = "Data se nepodařilo načíst."; $("cas").className = "old"; }
+  if (!$("diag").hidden) diagram();
+  if (!$("bat").hidden) battery();
+}
+for (const b of document.querySelectorAll(".dl button")) b.onclick = async () => {
+  const text = await getText(b.dataset.f);
+  if (!text) { $("dlmsg").textContent = "Soubor zatím není k dispozici."; return; }
+  $("dlmsg").textContent = "";
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], {type: "text/csv;charset=utf-8"}));
+  link.download = "baterie-" + b.dataset.f.split("/").pop().replace(".csv", "") + "-" + dkey(new Date()) + ".csv";
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
+$("kalib").hidden = !location.hostname.endsWith("github.io");
+
+const STORE = "elektrarna-klic";
+const hex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+const importKey = bits => crypto.subtle.importKey("raw", bits, "AES-CBC", false, ["decrypt"]);
+let timer = null;
+function run() { $("lock").hidden = true; load(); if (!timer) timer = setInterval(load, 60000); }
+async function tryBits(bits) { key = await importKey(bits); return !!(await getJSON("data.json")); }
+
+$("lockform").onsubmit = async ev => {
+  ev.preventDefault();
+  $("unlock").disabled = true; $("lockmsg").textContent = "Ověřuji…";
+  try {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode($("pass").value), "PBKDF2", false, ["deriveBits"]);
+    const bits = new Uint8Array(await crypto.subtle.deriveBits({name: "PBKDF2", hash: "SHA-256", salt: hex(lock.sul), iterations: lock.kola}, base, 256));
+    if (await tryBits(bits)) {
+      try { localStorage.setItem(STORE, Array.from(bits, x => x.toString(16).padStart(2, "0")).join("")); } catch (e) {}
+      $("lockmsg").textContent = ""; run();
+    } else $("lockmsg").textContent = "Špatné heslo.";
+  } catch (e) { $("lockmsg").textContent = "Odemknutí se nepodařilo."; }
+  $("unlock").disabled = false;
+};
+
+async function start() {
+  const r = await fetchRaw("zamek.json");
+  if (!r) return run();                       // v domácí síti data šifrovaná nejsou
+  lock = await r.json();
+  let saved = null;
+  try { saved = localStorage.getItem(STORE); } catch (e) {}
+  if (saved && await tryBits(hex(saved))) return run();
+  $("lock").hidden = false; $("cas").textContent = "";
+}
+start();
+</script>
+</body>
+</html>
