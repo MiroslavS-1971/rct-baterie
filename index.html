@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Měření baterie RCT</title>
+<style>
+:root {
+  --bg: #f6f7f8; --surface: #ffffff; --fg: #1d2429; --muted: #5b6770; --line: #d9dee2;
+  --accent: #0b6e8a; --warn: #b4560a; --grid: #e3e7ea;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14191d; --surface: #1c2227; --fg: #e6eaed; --muted: #9aa6af; --line: #2f383e; --accent: #5cc0dc; --warn: #f0a15a; --grid: #2a3238; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--font); }
+main { max-width: 980px; margin: 0 auto; padding: 24px 16px 56px; display: flex; flex-direction: column; gap: 24px; }
+h1, h2 { margin: 0; line-height: 1.2; text-wrap: balance; }
+h1 { font-size: 1.7rem; } h2 { font-size: 1.15rem; }
+p { margin: 0; }
+.meta { color: var(--muted); font-size: .9rem; }
+section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.fact { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+.fact b { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.fact span { color: var(--muted); font-size: .85rem; }
+.chart { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 10px; position: relative; height: 300px; }
+.chart.tall { height: 360px; }
+select { font: inherit; padding: 6px 8px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; width: max-content; }
+.links { display: flex; flex-wrap: wrap; gap: 10px; }
+.links a { color: var(--accent); border: 1px solid var(--accent); border-radius: 6px; padding: 8px 12px; text-decoration: none; }
+.links a:focus-visible, select:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+.note { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; color: var(--muted); }
+#chyba { color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Měření baterie RCT po článcích</h1>
+    <p class="meta" id="rozsah">Načítám data...</p>
+  </header>
+
+  <section>
+    <div class="facts" id="fakta"></div>
+    <p id="chyba" role="status"></p>
+  </section>
+
+  <section><h2>Napětí a nabití</h2><div class="chart"><canvas id="c1"></canvas></div></section>
+  <section><h2>Proud baterie</h2><p class="meta">Záporný proud znamená nabíjení.</p><div class="chart"><canvas id="c2"></canvas></div></section>
+  <section><h2>Rozptyl napětí článků v modulu</h2><p class="meta">Rozdíl mezi nejvyšším a nejnižším napětím článku v modulu (mV).</p><div class="chart"><canvas id="c3"></canvas></div></section>
+  <section>
+    <h2>Napětí článků jednoho modulu</h2>
+    <label class="meta" for="modul">Modul: <select id="modul"></select></label>
+    <div class="chart tall"><canvas id="c4"></canvas></div>
+  </section>
+  <section><h2>Teplota článků</h2><p class="meta">Průměr modulu. Čidlo měří po celých °C.</p><div class="chart"><canvas id="c5"></canvas></div></section>
+  <section>
+    <h2>Vnitřní odpor všech 144 článků</h2>
+    <p class="meta" id="odpor-cas"></p>
+    <div class="chart tall"><canvas id="c6"></canvas></div>
+    <p class="note">Číslování článků (M = modul, C = článek) odpovídá pořadí v datech ze střídače. Jednotku odporu (mΩ) a shodu s fyzickými články je třeba ověřit u výrobce. Odpor se mění jen zřídka.</p>
+  </section>
+
+  <section>
+    <h2>Data ke stažení</h2>
+    <p>Soubory CSV se otevřou v Excelu nebo Numbers. Jeden řádek za minutu, od 2. 12. 2026 13:11. Podrobnější data po 5 sekundách za posledních 6 hodin jsou zvlášť.</p>
+    <div class="links" id="odkazy"></div>
+    <p class="meta">Stránka se sama obnovuje. Data na ni nahrává domácí systém přibližně každých 10 minut.</p>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+var MOD = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b"];
+var charts = {};
+var D = {};
+var SOUBORY = {
+  baterie: ["data/predchozi_baterie.csv", "data/baterie.csv"],
+  napeti: ["data/predchozi_napeti_clanku_mV.csv", "data/napeti_clanku_mV.csv"],
+  teplota: ["data/predchozi_teplota_a_odpor.csv", "data/teplota_a_odpor.csv"]
+};
+
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+function hhmm(ms) { var d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+function cs(ms) { var d = new Date(ms); return d.getDate() + ". " + (d.getMonth() + 1) + ". " + hhmm(ms); }
+
+function parseCsv(text) {
+  var lines = text.split(/\r?\n/).filter(function (l) { return l.length; });
+  var head = lines[0].split(",");
+  var rows = [];
+  for (var i = 1; i < lines.length; i++) {
+    var p = lines[i].split(",");
+    if (p.length !== head.length) continue;
+    rows.push(p);
+  }
+  return { head: head, rows: rows };
+}
+
+async function nacti(urls) {
+  var out = null, seen = {};
+  for (var i = 0; i < urls.length; i++) {
+    var t;
+    try {
+      var r = await fetch(urls[i] + "?t=" + Date.now());
+      if (!r.ok) continue;
+      t = parseCsv(await r.text());
+    } catch (e) { continue; }
+    if (!out) out = { head: t.head, rows: [] };
+    if (t.head.join() !== out.head.join()) continue;
+    t.rows.forEach(function (row) { if (!seen[row[0]]) { seen[row[0]] = 1; out.rows.push(row); } });
+  }
+  if (out) out.rows.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+  return out;
+}
+
+function col(t, name) {
+  var i = t.head.indexOf(name);
+  return t.rows.map(function (r) { return parseFloat(r[i]); });
+}
+function cas(t) { return t.rows.map(function (r) { return new Date(r[0]).getTime(); }); }
+function xy(x, y) { var o = []; for (var i = 0; i < x.length; i++) if (isFinite(y[i])) o.push({ x: x[i], y: y[i] }); return o; }
+
+function nastav(id, cfg) {
+  if (charts[id]) { charts[id].data = cfg.data; charts[id].update("none"); return; }
+  charts[id] = new Chart(document.getElementById(id), cfg);
+}
+function baseOpts(yTitle, extra) {
+  var fg = cssVar("--muted"), grid = cssVar("--grid");
+  var o = {
+    responsive: true, maintainAspectRatio: false, animation: false, parsing: false, normalized: true,
+    interaction: { mode: "nearest", axis: "x", intersect: false },
+    elements: { point: { radius: 0 }, line: { borderWidth: 1.5 } },
+    plugins: { legend: { labels: { color: fg, boxWidth: 12 } }, decimation: { enabled: true, algorithm: "lttb", samples: 400 },
+      tooltip: { callbacks: { title: function (it) { return it.length ? cs(it[0].parsed.x) : ""; } } } },
+    scales: {
+      x: { type: "linear", ticks: { color: fg, maxTicksLimit: 8, callback: function (v) { return hhmm(v); } }, grid: { color: grid } },
+      y: { title: { display: !!yTitle, text: yTitle, color: fg }, ticks: { color: fg }, grid: { color: grid } }
+    }
+  };
+  if (extra) extra(o);
+  return o;
+}
+
+function kresli() {
+  var b = D.baterie, n = D.napeti, t = D.teplota;
+  if (!b || !b.rows.length) return;
+  var x = cas(b);
+  // 1 napeti + SoC
+  nastav("c1", { type: "line", data: { datasets: [
+    { label: "Napětí baterie (V)", data: xy(x, col(b, "napeti_V")), borderColor: MOD[0], yAxisID: "y" },
+    { label: "Nabití SoC (%)", data: xy(x, col(b, "soc_pct")), borderColor: "#d62728", yAxisID: "y1" }
+  ] }, options: baseOpts("V", function (o) {
+    o.scales.y1 = { position: "right", min: 0, max: 100, title: { display: true, text: "%", color: cssVar("--muted") }, ticks: { color: cssVar("--muted") }, grid: { drawOnChartArea: false } };
+  }) });
+  nastav("c2", { type: "line", data: { datasets: [{ label: "Proud (A)", data: xy(x, col(b, "proud_A")), borderColor: "#2ca02c" }] }, options: baseOpts("A") });
+  var ds = [];
+  for (var m = 1; m <= 6; m++) ds.push({ label: "Modul " + m, data: xy(x, col(b, "M" + m + "_rozptyl_mV")), borderColor: MOD[m - 1] });
+  nastav("c3", { type: "line", data: { datasets: ds }, options: baseOpts("mV") });
+
+  kresliModul();
+
+  if (t && t.rows.length) {
+    var tx = cas(t), td = [];
+    for (var mm = 1; mm <= 6; mm++) {
+      var cols = [];
+      for (var c = 1; c <= 24; c++) cols.push(col(t, "T_M" + mm + "C" + pad(c)));
+      var avg = tx.map(function (_, i) { var s = 0, k = 0; cols.forEach(function (a) { if (isFinite(a[i])) { s += a[i]; k++; } }); return k ? s / k : NaN; });
+      td.push({ label: "Modul " + mm, data: xy(tx, avg), borderColor: MOD[mm - 1] });
+    }
+    nastav("c5", { type: "line", data: { datasets: td }, options: baseOpts("°C") });
+
+    var last = t.rows[t.rows.length - 1], labels = [], vals = [], colors = [];
+    for (var m2 = 1; m2 <= 6; m2++) for (var c2 = 1; c2 <= 24; c2++) {
+      var nm = "M" + m2 + "C" + pad(c2);
+      labels.push(nm); vals.push(parseFloat(last[t.head.indexOf("R_mOhm_" + nm)])); colors.push(MOD[m2 - 1]);
+    }
+    document.getElementById("odpor-cas").textContent = "Naposledy změřeno " + cs(new Date(last[0]).getTime()) + ".";
+    nastav("c6", { type: "bar", data: { labels: labels, datasets: [{ label: "Odpor (mΩ)", data: vals, backgroundColor: colors }] },
+      options: (function () {
+        var o = baseOpts("mΩ"); o.parsing = true; o.plugins.decimation = { enabled: false }; o.plugins.legend.display = false;
+        o.scales.x = { ticks: { color: cssVar("--muted"), maxRotation: 90, autoSkip: true, maxTicksLimit: 36 }, grid: { display: false } };
+        o.plugins.tooltip = {}; return o;
+      })() });
+  }
+}
+
+function kresliModul() {
+  var n = D.napeti; if (!n || !n.rows.length) return;
+  var m = parseInt(document.getElementById("modul").value, 10), x = cas(n), ds = [];
+  for (var c = 1; c <= 24; c++) {
+    var nm = "M" + m + "C" + pad(c);
+    ds.push({ label: nm, data: xy(x, col(n, nm)), borderColor: MOD[m - 1], borderWidth: 1, backgroundColor: MOD[m - 1] });
+  }
+  nastav("c4", { type: "line", data: { datasets: ds }, options: baseOpts("mV", function (o) { o.plugins.legend.display = false; o.plugins.decimation.samples = 250; }) });
+}
+
+function fakta() {
+  var b = D.baterie; if (!b || !b.rows.length) return;
+  var r = b.rows[b.rows.length - 1], g = function (n) { return parseFloat(r[b.head.indexOf(n)]); };
+  var ts = new Date(r[0]).getTime(), min = Math.round((Date.now() - ts) / 60000);
+  var f = [
+    [g("soc_pct").toFixed(1).replace(".", ",") + " %", "nabití (SoC)"],
+    [g("napeti_V").toFixed(1).replace(".", ",") + " V", "napětí baterie"],
+    [g("proud_A").toFixed(2).replace(".", ",") + " A", "proud (záporný = nabíjení)"],
+    [g("kapacita_Ah").toFixed(1).replace(".", ",") + " Ah", "kapacita podle BMS"],
+    [String(Math.round(g("cykly_BMS"))), "cykly podle BMS"]
+  ];
+  document.getElementById("fakta").innerHTML = f.map(function (a) { return '<div class="fact"><b>' + a[0] + '</b><span>' + a[1] + "</span></div>"; }).join("");
+  var x = cas(b);
+  document.getElementById("rozsah").textContent = "Od " + cs(x[0]) + " do " + cs(ts) + " (" + b.rows.length + " měření po minutě). Poslední měření před " + min + " min.";
+}
+
+async function obnov() {
+  var chyba = document.getElementById("chyba");
+  var r = await Promise.all([nacti(SOUBORY.baterie), nacti(SOUBORY.napeti), nacti(SOUBORY.teplota)]);
+  D.baterie = r[0]; D.napeti = r[1]; D.teplota = r[2];
+  if (!D.baterie || !D.baterie.rows.length) { chyba.textContent = "Data se nepodařilo načíst."; return; }
+  chyba.textContent = "";
+  fakta(); kresli();
+}
+
+(function init() {
+  var sel = document.getElementById("modul");
+  for (var m = 1; m <= 6; m++) { var o = document.createElement("option"); o.value = m; o.textContent = "Modul " + m; sel.appendChild(o); }
+  sel.addEventListener("change", kresliModul);
+  var odk = [["data/baterie.csv", "baterie"], ["data/napeti_clanku_mV.csv", "napětí článků"], ["data/teplota_a_odpor.csv", "teplota a odpor"],
+    ["data/baterie_5s_6h.csv", "baterie po 5 s, 6 hodin"], ["data/napeti_clanku_mV_5s_6h.csv", "napětí článků po 5 s, 6 hodin"]];
+  document.getElementById("odkazy").innerHTML = odk.map(function (a) { return '<a href="' + a[0] + '" download>' + a[1] + " (CSV)</a>"; }).join("");
+  obnov();
+  setInterval(obnov, 120000);
+})();
+</script>
+</body>
+</html>
